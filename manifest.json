@@ -1,0 +1,8 @@
+{
+  "name": "ACBF Guided Reader",
+  "short_name": "ACBF Reader",
+  "start_url": ".",
+  "display": "fullscreen",
+  "background_color": "#000000",
+  "theme_color": "#000000"
+}
