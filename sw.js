@@ -1,4 +1,4 @@
-const CACHE = "acbf-guided-v2";
+const CACHE = "acbf-guided-v4";
 const ASSETS = [
   "./",
   "./index.html",
