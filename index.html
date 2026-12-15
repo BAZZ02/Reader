@@ -14,42 +14,68 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; color: #fff; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; }
   #stage { position: fixed; inset: 0; overflow: hidden; background: #000; touch-action: none; }
-  #pageImg {
+  #canvasBox {
     position: absolute; left: 0; top: 0;
     transform-origin: 0 0;
     will-change: transform, opacity;
     display: none;
   }
+  #canvasBox img {
+    position: absolute; left: 0; top: 0; display: block;
+    pointer-events: none;
+  }
+
+  /* Оверлей всплывающего бабла */
+  #bubbleOverlay {
+    position: fixed; inset: 0; z-index: 5; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.58);
+    opacity: 0; transition: opacity 160ms ease;
+  }
+  #bubbleOverlay.visible { opacity: 1; }
+  #bubbleShadow {
+    filter: drop-shadow(0 14px 32px rgba(0, 0, 0, 0.92));
+    transform: scale(0.92);
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #bubbleOverlay.visible #bubbleShadow { transform: scale(1); }
+  #bubbleClip { position: relative; overflow: hidden; background: transparent; }
+  #bubbleImg { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: block; }
+
   #emptyState {
-    position: fixed; inset: 0; display: flex; flex-direction: column;
+    position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center;
   }
   .btn {
     background: #1f6feb; color: #fff; border: none; border-radius: 10px;
     padding: 12px 20px; font-size: 16px; font-weight: 600; cursor: pointer;
   }
-  .btn.sec { background: #262930; font-size: 13px; padding: 8px 12px; }
+  .btn.sec { background: #262930; font-size: 12px; padding: 7px 11px; }
+  .btn.on { background: #1f6feb; }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
   #hud {
     position: fixed; inset: 0; pointer-events: none;
     display: flex; flex-direction: column; justify-content: space-between;
-    opacity: 0; transition: opacity 180ms ease; z-index: 10;
+    opacity: 0; transition: opacity 180ms ease; z-index: 15;
   }
   #hud.visible { opacity: 1; pointer-events: auto; }
   .hud-bar {
     background: rgba(15, 15, 18, 0.90); backdrop-filter: blur(10px);
-    padding: 12px 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 10px 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   }
   .hud-top { border-bottom: 1px solid rgba(255,255,255,0.12); }
   .hud-bottom { border-top: 1px solid rgba(255,255,255,0.12); flex-direction: column; align-items: stretch; gap: 8px; }
   .hud-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+  .zoom-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #c8cdd6; }
+  .zoom-row input[type="range"] { flex: 1; }
   .chapter-sub { font-size: 12px; color: #8ab4f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   input[type="range"] { width: 100%; accent-color: #1f6feb; }
   #fileInput { display: none; }
 
   #tocModal {
-    position: fixed; inset: 0; z-index: 20; display: none;
-    background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(8px);
+    position: fixed; inset: 0; z-index: 25; display: none;
+    background: rgba(0, 0, 0, 0.88); backdrop-filter: blur(8px);
     flex-direction: column;
   }
   #tocModal.open { display: flex; }
@@ -70,34 +96,51 @@
   .toc-item.active .toc-panel { color: #fff; }
   .toc-page { font-size: 11px; color: #9aa2b1; }
   .toc-item.active .toc-page { color: rgba(255,255,255,0.85); }
-  #loadingMsg { font-size: 13px; color: #9aa2b1; }
 </style>
 </head>
 <body>
 
 <div id="stage">
-  <img id="pageImg" alt="">
+  <div id="canvasBox">
+    <img id="imgLeft" alt="">
+    <img id="imgRight" alt="">
+  </div>
+</div>
+
+<div id="bubbleOverlay">
+  <div id="bubbleShadow">
+    <div id="bubbleClip">
+      <img id="bubbleImg" alt="">
+    </div>
+  </div>
 </div>
 
 <div id="emptyState">
   <div style="font-size:20px;font-weight:700;">ACBF Guided Reader</div>
-  <div style="font-size:13px;color:#9aa2b1;max-width:300px;" id="loadingMsg">
+  <div style="font-size:13px;color:#9aa2b1;max-width:320px;" id="loadingMsg">
     Откройте .cbz с разметкой .acbf внутри.<br>
-    Тап справа/слева — кадры, тап в центр — меню.
+    Тап справа/слева — вперёд/назад, центр — меню.
   </div>
   <button class="btn" onclick="openPicker()">Открыть CBZ</button>
 </div>
 
 <div id="hud">
   <div class="hud-bar hud-top" onclick="event.stopPropagation()">
-    <button class="btn sec" onclick="openPicker()">Открыть CBZ</button>
+    <button class="btn sec" onclick="openPicker()">CBZ</button>
     <button class="btn sec" id="btnToc" onclick="openToc()" disabled>Главы (0)</button>
-    <button class="btn sec" id="btnMode" onclick="toggleMode()">Guided</button>
+    <button class="btn sec on" id="btnMode" onclick="cycleMode()">Кадры</button>
     <button class="btn sec" id="btnOverview" onclick="toggleOverview()">Обзор: ВКЛ</button>
+    <button class="btn sec" id="btnTwoPage" onclick="toggleTwoPage()">2 стр.: ВЫКЛ</button>
+    <button class="btn sec" id="btnCover" onclick="toggleCover()">Обл.: отд.</button>
+    <button class="btn sec" id="btnManga" onclick="toggleManga()">LTR</button>
     <button class="btn sec" onclick="toggleFullscreen()" style="margin-left:auto;">⛶</button>
   </div>
   <div class="hud-bar hud-bottom" onclick="event.stopPropagation()">
     <div class="chapter-sub" id="chapterText" style="display:none;"></div>
+    <div class="zoom-row">
+      <span id="zoomLabel" style="min-width:112px;">Зум баблов: 1.8×</span>
+      <input type="range" id="zoomSlider" min="1.0" max="4.0" step="0.1" value="1.8">
+    </div>
     <div class="hud-row">
       <span id="infoText">Стр. 0 / 0</span>
       <span id="frameText" style="font-weight:600;"></span>
@@ -119,27 +162,47 @@
 <script>
 const IMAGE_EXTS = /\.(jpe?g|png|webp|bmp)$/i;
 const MIME = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", bmp: "image/bmp" };
+const MODES = ["frames", "bubbles", "hybrid", "page"];
+const MODE_LABELS = { frames: "Кадры", bubbles: "Баблы", hybrid: "Кадры+Баблы", page: "Страница" };
 
 let zip = null;
-let pages = []; // [{ path, title, frames, startPanel, panelCount }]
-let tocItems = []; // [{ pageIdx, title, startPanel }]
+let pages = []; // [{ path, title, frames, bubbles, startPanel, startBubble }]
+let tocItems = [];
 let totalPanels = 0;
+let totalBubbles = 0;
 let currentBookKey = "";
 
-let pageIdx = 0;
-let stepIdx = 0; // -1 = обзор всей страницы, 0..N-1 = кадры
-let guidedMode = true;
+// Настройки чтения
+let readMode = "frames";
 let showOverview = true;
+let twoPageMode = false;
+let separateCover = true;
+let mangaRTL = false;
+let bubbleZoom = 1.8;
+
+// Текущее состояние разворота
+let anchorIdx = 0;
+let spreadPages = []; // индексы страниц в логическом порядке чтения: [p0] или [p0, p1]
+let spreadLayout = { totalW: 1, totalH: 1, slots: {} };
+let viewSteps = [];
+let stepCursor = 0;
+
 let hudVisible = false;
-let blobCache = new Map();
+let imgCache = new Map(); // idx -> { url, w, h }
 let lastTouchTime = 0;
 let touchStart = null;
 let sliderTimer = null;
 
 const stage = document.getElementById("stage");
-const imgEl = document.getElementById("pageImg");
+const canvasBox = document.getElementById("canvasBox");
+const imgLeft = document.getElementById("imgLeft");
+const imgRight = document.getElementById("imgRight");
+const bubbleOverlay = document.getElementById("bubbleOverlay");
+const bubbleClip = document.getElementById("bubbleClip");
+const bubbleImg = document.getElementById("bubbleImg");
 const hud = document.getElementById("hud");
 const slider = document.getElementById("pageSlider");
+const zoomSlider = document.getElementById("zoomSlider");
 const fileInput = document.getElementById("fileInput");
 const tocModal = document.getElementById("tocModal");
 
@@ -147,63 +210,98 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
-function openPicker() { fileInput.click(); }
+// Глобальные дефолтные настройки (зум, 2-стр. режим)
+try {
+  const g = JSON.parse(localStorage.getItem("acbf_global_prefs") || "{}");
+  if (typeof g.bubbleZoom === "number") bubbleZoom = g.bubbleZoom;
+  if (typeof g.twoPageMode === "boolean") twoPageMode = g.twoPageMode;
+  if (typeof g.separateCover === "boolean") separateCover = g.separateCover;
+  if (typeof g.showOverview === "boolean") showOverview = g.showOverview;
+  if (MODES.includes(g.readMode)) readMode = g.readMode;
+} catch (_) {}
 
+function saveGlobalPrefs() {
+  try {
+    localStorage.setItem("acbf_global_prefs", JSON.stringify({
+      bubbleZoom, twoPageMode, separateCover, showOverview, readMode
+    }));
+  } catch (_) {}
+}
+
+function syncToolbarUI() {
+  document.getElementById("btnMode").textContent = MODE_LABELS[readMode];
+  document.getElementById("btnOverview").textContent = "Обзор: " + (showOverview ? "ВКЛ" : "ВЫКЛ");
+  document.getElementById("btnOverview").classList.toggle("on", showOverview);
+  document.getElementById("btnTwoPage").textContent = "2 стр.: " + (twoPageMode ? "ВКЛ" : "ВЫКЛ");
+  document.getElementById("btnTwoPage").classList.toggle("on", twoPageMode);
+  document.getElementById("btnCover").textContent = separateCover ? "Обл.: отд." : "Обл.: пара";
+  document.getElementById("btnManga").textContent = mangaRTL ? "Манга (RTL)" : "Комикс (LTR)";
+  document.getElementById("btnManga").classList.toggle("on", mangaRTL);
+  zoomSlider.value = bubbleZoom;
+  document.getElementById("zoomLabel").textContent = `Зум баблов: ${bubbleZoom.toFixed(1)}×`;
+}
+syncToolbarUI();
+
+function openPicker() { fileInput.click(); }
 fileInput.addEventListener("change", async (e) => {
   const file = e.target.files[0];
-  if (!file) return;
-  await loadCBZ(file);
+  if (file) await loadCBZ(file);
 });
 
 function naturalSort(a, b) {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
-function parseFramePoints(str) {
+function parsePolygon(str) {
   const pts = (str || "").trim().split(/\s+/)
     .map(s => s.split(",").map(Number))
     .filter(p => p.length === 2 && !isNaN(p[0]) && !isNaN(p[1]));
-  if (!pts.length) return null;
+  return pts.length >= 3 ? pts : null;
+}
+
+function polyBBox(pts) {
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
-function saveProgress() {
+function saveBookProgress() {
   if (!currentBookKey) return;
   try {
     localStorage.setItem(currentBookKey, JSON.stringify({
-      pageIdx, stepIdx, guidedMode, showOverview
+      anchorIdx, stepCursor, readMode, showOverview, twoPageMode, separateCover, mangaRTL
     }));
   } catch (_) {}
 }
 
-function loadProgress(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch (_) {
-    return null;
-  }
-}
-
 async function loadCBZ(file) {
   document.getElementById("loadingMsg").textContent = `Открываю ${file.name}...`;
-  blobCache.forEach(url => URL.revokeObjectURL(url));
-  blobCache.clear();
+  imgCache.forEach(item => URL.revokeObjectURL(item.url));
+  imgCache.clear();
 
   zip = await JSZip.loadAsync(file);
-  const names = Object.keys(zip.files).filter(n => !zip.files[n].dir && !n.startsWith("__MACOSX"));
+  const names = Object.keys(zip.files).filter(n => !zip.files[n].dir && !n.startsWith("__MACOSX") && !n.split("/").pop().startsWith("._"));
   const imgNames = names.filter(n => IMAGE_EXTS.test(n)).sort(naturalSort);
   const acbfName = names.find(n => /\.acbf$/i.test(n));
 
   pages = [];
+  let xmlRtl = null;
+
   if (acbfName) {
     const xmlText = await zip.files[acbfName].async("string");
     const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    const rd = doc.querySelector("reading-direction");
+    if (rd && rd.textContent.trim().toUpperCase() === "RTL") xmlRtl = true;
+    else if (rd && rd.textContent.trim().toUpperCase() === "LTR") xmlRtl = false;
+
     const matchPath = (href) => {
       if (!href) return null;
-      const norm = href.replace(/\\/g, "/").replace(/^\/+/, "");
+      let clean = href;
+      try { clean = decodeURIComponent(href); } catch (_) {}
+      const norm = clean.replace(/\\/g, "/").replace(/^[#/]+/, "").trim();
       if (imgNames.includes(norm)) return norm;
+      const low = norm.toLowerCase();
+      const exactLow = imgNames.find(n => n.toLowerCase() === low);
+      if (exactLow) return exactLow;
       const base = norm.split("/").pop().toLowerCase();
       return imgNames.find(n => n.split("/").pop().toLowerCase() === base) || null;
     };
@@ -211,46 +309,59 @@ async function loadCBZ(file) {
     const bodyPages = [];
     doc.querySelectorAll("body > page").forEach(p => {
       const imgTag = p.querySelector("image");
-      const path = matchPath(imgTag?.getAttribute("href"));
+      const href = imgTag?.getAttribute("href") || imgTag?.getAttribute("xlink:href");
+      const path = matchPath(href);
       if (!path) return;
       const titleTag = p.querySelector("title");
       const title = titleTag ? titleTag.textContent.trim() : "";
       const frames = [];
       p.querySelectorAll("frame").forEach(f => {
-        const box = parseFramePoints(f.getAttribute("points"));
-        if (box) frames.push(box);
+        const poly = parsePolygon(f.getAttribute("points"));
+        if (poly) frames.push(polyBBox(poly));
       });
-      bodyPages.push({ path, title, frames });
+      const bubbles = [];
+      const tl = p.querySelector("text-layer[lang='ru']") || p.querySelector("text-layer");
+      if (tl) {
+        tl.querySelectorAll("text-area").forEach(ta => {
+          const poly = parsePolygon(ta.getAttribute("points"));
+          if (poly) bubbles.push(poly);
+        });
+      }
+      bodyPages.push({ path, title, frames, bubbles });
     });
 
     const coverTag = doc.querySelector("coverpage > image");
-    const coverPath = matchPath(coverTag?.getAttribute("href"));
+    const coverHref = coverTag?.getAttribute("href") || coverTag?.getAttribute("xlink:href");
+    const coverPath = matchPath(coverHref);
     if (coverPath && !bodyPages.some(p => p.path === coverPath)) {
-      pages.push({ path: coverPath, title: "", frames: [] });
+      pages.push({ path: coverPath, title: "", frames: [], bubbles: [] });
     }
     pages.push(...bodyPages);
   }
 
   if (!pages.length) {
-    pages = imgNames.map(path => ({ path, title: "", frames: [] }));
+    pages = imgNames.map(path => ({ path, title: "", frames: [], bubbles: [] }));
   }
 
-  // Предрасчёт глобальной нумерации панелей и оглавления за один проход O(N)
-  let acc = 0;
+  // Предрасчёт глобальной нумерации панелей, баблов и ToC
+  let pAcc = 0, bAcc = 0;
   tocItems = [];
   for (let i = 0; i < pages.length; i++) {
-    pages[i].startPanel = acc + 1;
-    pages[i].panelCount = pages[i].frames.length;
-    acc += pages[i].panelCount;
+    pages[i].startPanel = pAcc + 1;
+    pages[i].startBubble = bAcc + 1;
+    pAcc += pages[i].frames.length;
+    bAcc += pages[i].bubbles.length;
   }
-  totalPanels = acc;
+  totalPanels = pAcc;
+  totalBubbles = bAcc;
 
   for (let i = 0; i < pages.length; i++) {
     if (pages[i].title) {
       tocItems.push({
         pageIdx: i,
         title: pages[i].title,
-        startPanel: pages[i].startPanel <= totalPanels ? pages[i].startPanel : null
+        startPanel: pages[i].startPanel <= totalPanels ? pages[i].startPanel : null,
+        startBubble: pages[i].startBubble <= totalBubbles ? pages[i].startBubble : null
       });
     }
   }
@@ -259,134 +370,330 @@ async function loadCBZ(file) {
   btnToc.textContent = `Главы (${tocItems.length})`;
   btnToc.disabled = tocItems.length === 0;
 
-  currentBookKey = `acbf_pos_${file.name}_${file.size}`;
-  const saved = loadProgress(currentBookKey);
-  let startP = 0;
-  let restoredStep = null;
+  currentBookKey = `acbf_pos_v2_${file.name}_${file.size}`;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(currentBookKey) || "null"); } catch (_) {}
 
+  let startIdx = 0;
+  let restoredCursor = null;
+
+  if (xmlRtl !== null) mangaRTL = xmlRtl;
   if (saved) {
-    if (typeof saved.guidedMode === "boolean") guidedMode = saved.guidedMode;
+    if (MODES.includes(saved.readMode)) readMode = saved.readMode;
     if (typeof saved.showOverview === "boolean") showOverview = saved.showOverview;
-    if (typeof saved.pageIdx === "number" && saved.pageIdx >= 0 && saved.pageIdx < pages.length) {
-      startP = saved.pageIdx;
-      restoredStep = saved.stepIdx;
+    if (typeof saved.twoPageMode === "boolean") twoPageMode = saved.twoPageMode;
+    if (typeof saved.separateCover === "boolean") separateCover = saved.separateCover;
+    if (typeof saved.mangaRTL === "boolean") mangaRTL = saved.mangaRTL;
+    if (typeof saved.anchorIdx === "number" && saved.anchorIdx >= 0 && saved.anchorIdx < pages.length) {
+      startIdx = saved.anchorIdx;
+      restoredCursor = saved.stepCursor;
     }
+  } else if (totalPanels === 0 && totalBubbles > 0) {
+    readMode = "bubbles";
   }
-  document.getElementById("btnMode").textContent = guidedMode ? "Guided" : "Страница";
-  document.getElementById("btnOverview").textContent = "Обзор: " + (showOverview ? "ВКЛ" : "ВЫКЛ");
 
+  syncToolbarUI();
   document.getElementById("emptyState").style.display = "none";
-  imgEl.style.display = "block";
+  canvasBox.style.display = "block";
   slider.max = Math.max(0, pages.length - 1);
-  await goToPage(startP, true, restoredStep);
+  await openSpread(startIdx, true, restoredCursor);
 }
 
-async function getPageUrl(idx) {
-  if (blobCache.has(idx)) return blobCache.get(idx);
+async function getPageData(idx) {
+  if (imgCache.has(idx)) return imgCache.get(idx);
   const path = pages[idx].path;
   const ext = path.split(".").pop().toLowerCase();
   const blob = await zip.files[path].async("blob");
-  const typedBlob = new Blob([blob], { type: MIME[ext] || "image/jpeg" });
-  const url = URL.createObjectURL(typedBlob);
-  blobCache.set(idx, url);
+  const url = URL.createObjectURL(new Blob([blob], { type: MIME[ext] || "image/jpeg" }));
+  const im = new Image();
+  im.src = url;
+  await new Promise((res, rej) => {
+    if (im.complete && im.naturalWidth) return res();
+    im.onload = res;
+    im.onerror = rej;
+  });
+  const entry = { url, w: im.naturalWidth, h: im.naturalHeight };
+  imgCache.set(idx, entry);
 
-  for (const [k, v] of blobCache.entries()) {
-    if (Math.abs(k - idx) > 2) {
-      URL.revokeObjectURL(v);
-      blobCache.delete(k);
+  for (const [k, v] of imgCache.entries()) {
+    if (Math.abs(k - idx) > 3) {
+      URL.revokeObjectURL(v.url);
+      imgCache.delete(k);
     }
   }
-  return url;
+  return entry;
 }
 
-async function goToPage(idx, fromStart = true, explicitStep = null) {
-  if (idx < 0 || idx >= pages.length) return;
-  pageIdx = idx;
-  const frames = pages[pageIdx].frames;
+function isSpreadActive() {
+  return twoPageMode && window.innerWidth > window.innerHeight;
+}
 
-  if (!guidedMode || frames.length === 0) {
-    stepIdx = -1;
-  } else if (explicitStep !== null && explicitStep >= -1 && explicitStep < frames.length) {
-    stepIdx = explicitStep;
-  } else if (fromStart) {
-    stepIdx = showOverview ? -1 : 0;
-  } else {
-    stepIdx = frames.length - 1;
+function isWideImage(data) {
+  return data.w > data.h * 1.15;
+}
+
+async function computeSpreadAt(idx) {
+  const first = await getPageData(idx);
+  if (!isSpreadActive() || idx >= pages.length - 1) return [idx];
+  if (separateCover && idx === 0) return [idx];
+  if (isWideImage(first)) return [idx];
+  const second = await getPageData(idx + 1);
+  if (isWideImage(second)) return [idx];
+  return [idx, idx + 1];
+}
+
+async function findPrevSpreadStart(curFirst) {
+  const p = curFirst - 1;
+  if (p <= 0) return 0;
+  if (!isSpreadActive()) return p;
+  if (separateCover && p - 1 === 0) return p;
+  const dP = await getPageData(p);
+  if (isWideImage(dP)) return p;
+  const dPrev = await getPageData(p - 1);
+  if (isWideImage(dPrev)) return p;
+  return p - 1;
+}
+
+function assignBubblesToFrames(bubbles, frames) {
+  const groups = Array.from({ length: frames.length }, () => []);
+  const orphans = [];
+  bubbles.forEach((poly, bIdx) => {
+    const [bx1, by1, bx2, by2] = polyBBox(poly);
+    const cx = (bx1 + bx2) / 2, cy = (by1 + by2) / 2;
+    let fi = frames.findIndex(([fx1, fy1, fx2, fy2]) => cx >= fx1 && cx <= fx2 && cy >= fy1 && cy <= fy2);
+    if (fi < 0) {
+      let best = 0;
+      frames.forEach(([fx1, fy1, fx2, fy2], k) => {
+        const a = Math.max(0, Math.min(bx2, fx2) - Math.max(bx1, fx1)) * Math.max(0, Math.min(by2, fy2) - Math.max(by1, fy1));
+        if (a > best) { best = a; fi = k; }
+      });
+    }
+    const item = { bIdx, poly };
+    if (fi >= 0) groups[fi].push(item);
+    else orphans.push(item);
+  });
+  return { groups, orphans };
+}
+
+function buildViewSteps() {
+  viewSteps = [];
+  if (readMode === "page") {
+    viewSteps.push({ type: "overview" });
+    return;
   }
 
-  imgEl.style.transition = "none";
-  imgEl.style.opacity = "0";
-  const url = await getPageUrl(pageIdx);
-  imgEl.src = url;
-  await new Promise(res => {
-    if (imgEl.complete && imgEl.naturalWidth) return res();
-    imgEl.onload = res;
-  });
+  const orderedPages = spreadPages; // уже в порядке чтения: [p0] или [p0, p1]
+  const contentSteps = [];
 
-  imgEl.style.width = imgEl.naturalWidth + "px";
-  imgEl.style.height = imgEl.naturalHeight + "px";
-  applyCamera(false);
+  for (const pIdx of orderedPages) {
+    const p = pages[pIdx];
+    const slot = spreadLayout.slots[pIdx];
+    const mapBox = (b) => [
+      slot.x + b[0] * slot.scale,
+      b[1] * slot.scale,
+      slot.x + b[2] * slot.scale,
+      b[3] * slot.scale
+    ];
+
+    if (readMode === "frames") {
+      p.frames.forEach((f, fIdx) => {
+        contentSteps.push({ type: "frame", pageIdx: pIdx, fIdx, box: mapBox(f) });
+      });
+    } else if (readMode === "bubbles") {
+      p.bubbles.forEach((poly, bIdx) => {
+        contentSteps.push({ type: "bubble", pageIdx: pIdx, bIdx, poly, frameBox: null });
+      });
+    } else if (readMode === "hybrid") {
+      if (p.frames.length > 0) {
+        const { groups, orphans } = assignBubblesToFrames(p.bubbles, p.frames);
+        p.frames.forEach((f, fIdx) => {
+          const fBox = mapBox(f);
+          contentSteps.push({ type: "frame", pageIdx: pIdx, fIdx, box: fBox });
+          groups[fIdx].forEach(({ bIdx, poly }) => {
+            contentSteps.push({ type: "bubble", pageIdx: pIdx, bIdx, poly, frameBox: fBox });
+          });
+        });
+        orphans.forEach(({ bIdx, poly }) => {
+          contentSteps.push({ type: "bubble", pageIdx: pIdx, bIdx, poly, frameBox: null });
+        });
+      } else {
+        // Если панелей на странице нет — баблы всё равно работают на фоне целой страницы
+        p.bubbles.forEach((poly, bIdx) => {
+          contentSteps.push({ type: "bubble", pageIdx: pIdx, bIdx, poly, frameBox: null });
+        });
+      }
+    }
+  }
+
+  if (showOverview || contentSteps.length === 0) {
+    viewSteps.push({ type: "overview" });
+  }
+  viewSteps.push(...contentSteps);
+}
+
+async function openSpread(idx, fromStart = true, explicitCursor = null) {
+  if (idx < 0 || idx >= pages.length) return;
+  anchorIdx = idx;
+  spreadPages = await computeSpreadAt(idx);
+
+  canvasBox.style.transition = "none";
+  canvasBox.style.opacity = "0";
+  hideBubbleOverlay(false);
+
+  const slots = {};
+  if (spreadPages.length === 1) {
+    const p0 = spreadPages[0];
+    const d0 = await getPageData(p0);
+    imgLeft.src = d0.url;
+    imgLeft.style.cssText = `left:0; top:0; width:${d0.w}px; height:${d0.h}px; display:block;`;
+    imgRight.style.display = "none";
+    slots[p0] = { x: 0, scale: 1, data: d0 };
+    spreadLayout = { totalW: d0.w, totalH: d0.h, slots };
+  } else {
+    const pFirst = spreadPages[0], pSecond = spreadPages[1];
+    // В обычном комиксе слева pFirst, справа pSecond. В манге (RTL) слева pSecond, справа pFirst!
+    const pL = mangaRTL ? pSecond : pFirst;
+    const pR = mangaRTL ? pFirst : pSecond;
+    const dL = await getPageData(pL);
+    const dR = await getPageData(pR);
+
+    const totalH = Math.max(dL.h, dR.h);
+    const sL = totalH / dL.h, wL = dL.w * sL;
+    const sR = totalH / dR.h, wR = dR.w * sR;
+    const gap = Math.max(4, Math.round(totalH * 0.004));
+
+    imgLeft.src = dL.url;
+    imgLeft.style.cssText = `left:0; top:0; width:${wL}px; height:${totalH}px; display:block;`;
+    imgRight.src = dR.url;
+    imgRight.style.cssText = `left:${wL + gap}px; top:0; width:${wR}px; height:${totalH}px; display:block;`;
+
+    slots[pL] = { x: 0, scale: sL, data: dL };
+    slots[pR] = { x: wL + gap, scale: sR, data: dR };
+    spreadLayout = { totalW: wL + gap + wR, totalH, slots };
+  }
+
+  canvasBox.style.width = spreadLayout.totalW + "px";
+  canvasBox.style.height = spreadLayout.totalH + "px";
+
+  buildViewSteps();
+  if (explicitCursor !== null && explicitCursor >= 0 && explicitCursor < viewSteps.length) {
+    stepCursor = explicitCursor;
+  } else {
+    stepCursor = fromStart ? 0 : Math.max(0, viewSteps.length - 1);
+  }
+
+  renderCurrentStep(false);
   requestAnimationFrame(() => {
-    imgEl.style.transition = "opacity 160ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
-    imgEl.style.opacity = "1";
+    canvasBox.style.transition = "opacity 160ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
+    canvasBox.style.opacity = "1";
   });
 
   updateHud();
-  saveProgress();
-  if (pageIdx + 1 < pages.length) getPageUrl(pageIdx + 1).catch(() => {});
+  saveBookProgress();
+
+  // Тихая предзагрузка следующих страниц
+  const nextStart = spreadPages[spreadPages.length - 1] + 1;
+  if (nextStart < pages.length) getPageData(nextStart).catch(() => {});
+  if (nextStart + 1 < pages.length) getPageData(nextStart + 1).catch(() => {});
 }
 
-function applyCamera(animate = true) {
-  if (!imgEl.naturalWidth) return;
+function applyCameraBox(box, isOverview, animate) {
   const vw = window.innerWidth, vh = window.innerHeight;
-  const W = imgEl.naturalWidth, H = imgEl.naturalHeight;
-  const frames = pages[pageIdx]?.frames || [];
-
-  let box;
-  if (!guidedMode || stepIdx < 0 || stepIdx >= frames.length) {
-    box = [0, 0, W, H];
-  } else {
-    box = frames[stepIdx];
-  }
-
   const bw = Math.max(1, box[2] - box[0]);
   const bh = Math.max(1, box[3] - box[1]);
-  const pad = stepIdx < 0 ? 0.99 : 0.95;
+  const pad = isOverview ? 0.99 : 0.95;
   const scale = Math.min((vw * pad) / bw, (vh * pad) / bh);
   const cx = (box[0] + box[2]) / 2;
   const cy = (box[1] + box[3]) / 2;
   const tx = vw / 2 - cx * scale;
   const ty = vh / 2 - cy * scale;
 
-  if (!animate) imgEl.style.transition = "opacity 160ms ease";
-  else imgEl.style.transition = "opacity 160ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
-  imgEl.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
+  if (!animate) canvasBox.style.transition = "opacity 160ms ease";
+  else canvasBox.style.transition = "opacity 160ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
+  canvasBox.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
 }
 
-function next() {
-  if (!pages.length) return;
-  const frames = pages[pageIdx].frames;
-  if (guidedMode && frames.length > 0 && stepIdx < frames.length - 1) {
-    stepIdx++;
-    applyCamera(true);
-    updateHud();
-    saveProgress();
-  } else if (pageIdx + 1 < pages.length) {
-    goToPage(pageIdx + 1, true);
+function hideBubbleOverlay() {
+  bubbleOverlay.classList.remove("visible");
+}
+
+function showBubblePopup(step) {
+  const slot = spreadLayout.slots[step.pageIdx];
+  if (!slot) return;
+  const { w: W, h: H, url } = slot.data;
+  const [bx1, by1, bx2, by2] = polyBBox(step.poly);
+  const bw = Math.max(1, bx2 - bx1);
+  const bh = Math.max(1, by2 - by1);
+
+  const vw = window.innerWidth, vh = window.innerHeight;
+  // Базовый масштаб, при котором страница сейчас вписана в экран
+  const fitScale = Math.min((vw * 0.99) / spreadLayout.totalW, (vh * 0.99) / spreadLayout.totalH) * slot.scale;
+  const maxScale = Math.min((vw * 0.90) / bw, (vh * 0.84) / bh);
+  const finalScale = Math.max(0.15, Math.min(fitScale * bubbleZoom, maxScale));
+
+  const clipW = bw * finalScale;
+  const clipH = bh * finalScale;
+
+  const polyCss = step.poly.map(([px, py]) => {
+    const xPct = (((px - bx1) / bw) * 100).toFixed(2) + "%";
+    const yPct = (((py - by1) / bh) * 100).toFixed(2) + "%";
+    return `${xPct} ${yPct}`;
+  }).join(", ");
+
+  bubbleClip.style.width = clipW + "px";
+  bubbleClip.style.height = clipH + "px";
+  bubbleClip.style.clipPath = `polygon(${polyCss})`;
+  bubbleClip.style.webkitClipPath = `polygon(${polyCss})`;
+
+  if (bubbleImg.src !== url) bubbleImg.src = url;
+  bubbleImg.style.width = (W * finalScale) + "px";
+  bubbleImg.style.height = (H * finalScale) + "px";
+  bubbleImg.style.transform = `translate3d(${-bx1 * finalScale}px, ${-by1 * finalScale}px, 0)`;
+
+  bubbleOverlay.classList.add("visible");
+}
+
+function renderCurrentStep(animate = true) {
+  const step = viewSteps[stepCursor] || { type: "overview" };
+  if (step.type === "overview") {
+    applyCameraBox([0, 0, spreadLayout.totalW, spreadLayout.totalH], true, animate);
+    hideBubbleOverlay();
+  } else if (step.type === "frame") {
+    applyCameraBox(step.box, false, animate);
+    hideBubbleOverlay();
+  } else if (step.type === "bubble") {
+    if (step.frameBox) applyCameraBox(step.frameBox, false, animate);
+    else applyCameraBox([0, 0, spreadLayout.totalW, spreadLayout.totalH], true, animate);
+    showBubblePopup(step);
   }
 }
 
-function prev() {
+async function next() {
   if (!pages.length) return;
-  const frames = pages[pageIdx].frames;
-  const minStep = (guidedMode && frames.length > 0 && !showOverview) ? 0 : -1;
-  if (guidedMode && frames.length > 0 && stepIdx > minStep) {
-    stepIdx--;
-    applyCamera(true);
+  if (stepCursor < viewSteps.length - 1) {
+    stepCursor++;
+    renderCurrentStep(true);
     updateHud();
-    saveProgress();
-  } else if (pageIdx - 1 >= 0) {
-    goToPage(pageIdx - 1, false);
+    saveBookProgress();
+  } else {
+    const nextStart = spreadPages[spreadPages.length - 1] + 1;
+    if (nextStart < pages.length) await openSpread(nextStart, true);
+  }
+}
+
+async function prev() {
+  if (!pages.length) return;
+  if (stepCursor > 0) {
+    stepCursor--;
+    renderCurrentStep(true);
+    updateHud();
+    saveBookProgress();
+  } else {
+    const curFirst = spreadPages[0];
+    if (curFirst > 0) {
+      const prevStart = await findPrevSpreadStart(curFirst);
+      await openSpread(prevStart, false);
+    }
   }
 }
 
@@ -400,12 +707,15 @@ function getCurrentChapter(pIdx) {
 }
 
 function updateHud() {
-  const page = pages[pageIdx];
-  const frames = page?.frames || [];
-  document.getElementById("infoText").textContent = `Стр. ${pageIdx + 1} / ${pages.length}`;
+  const firstP = spreadPages[0] ?? anchorIdx;
+  const lastP = spreadPages[spreadPages.length - 1] ?? anchorIdx;
+  document.getElementById("infoText").textContent =
+    spreadPages.length === 2
+      ? `Стр. ${firstP + 1}–${lastP + 1} / ${pages.length}`
+      : `Стр. ${firstP + 1} / ${pages.length}`;
 
   const chEl = document.getElementById("chapterText");
-  const curChap = getCurrentChapter(pageIdx);
+  const curChap = getCurrentChapter(lastP);
   if (curChap) {
     chEl.textContent = curChap.title;
     chEl.style.display = "block";
@@ -413,30 +723,91 @@ function updateHud() {
     chEl.style.display = "none";
   }
 
-  let frameLabel = "";
-  if (!guidedMode) {
-    frameLabel = totalPanels > 0 ? `Всего панелей: ${totalPanels}` : "Целая страница";
-  } else if (totalPanels === 0) {
-    frameLabel = "Целая страница";
-  } else if (frames.length === 0) {
-    const nextP = Math.min(page.startPanel, totalPanels);
-    frameLabel = `Без панелей (далее #${nextP} / ${totalPanels})`;
-  } else if (stepIdx < 0) {
-    frameLabel = `Обзор (с #${page.startPanel} / ${totalPanels})`;
+  const step = viewSteps[stepCursor] || { type: "overview" };
+  let label = "";
+  if (step.type === "frame") {
+    const gNum = pages[step.pageIdx].startPanel + step.fIdx;
+    label = `Панель ${gNum} / ${totalPanels}`;
+  } else if (step.type === "bubble") {
+    const gNum = pages[step.pageIdx].startBubble + step.bIdx;
+    label = `Бабл ${gNum} / ${totalBubbles}`;
   } else {
-    const globalNum = page.startPanel + stepIdx;
-    frameLabel = `Панель ${globalNum} / ${totalPanels}`;
+    if (readMode === "page") label = "Целая страница";
+    else if (readMode === "bubbles") label = totalBubbles ? `Обзор (баблы с #${pages[firstP].startBubble} / ${totalBubbles})` : "Без баблов";
+    else label = totalPanels ? `Обзор (панели с #${pages[firstP].startPanel} / ${totalPanels})` : (totalBubbles ? `Баблы: ${totalBubbles}` : "Без панелей");
   }
+  document.getElementById("frameText").textContent = label;
+  slider.value = firstP;
+}
 
-  document.getElementById("frameText").textContent = frameLabel;
-  slider.value = pageIdx;
+function rebuildViewAndKeep() {
+  buildViewSteps();
+  stepCursor = Math.min(stepCursor, Math.max(0, viewSteps.length - 1));
+  renderCurrentStep(true);
+  updateHud();
+  saveGlobalPrefs();
+  saveBookProgress();
+}
+
+function cycleMode() {
+  const i = (MODES.indexOf(readMode) + 1) % MODES.length;
+  readMode = MODES[i];
+  stepCursor = 0;
+  syncToolbarUI();
+  rebuildViewAndKeep();
+}
+
+function toggleOverview() {
+  showOverview = !showOverview;
+  stepCursor = 0;
+  syncToolbarUI();
+  rebuildViewAndKeep();
+}
+
+async function toggleTwoPage() {
+  twoPageMode = !twoPageMode;
+  syncToolbarUI();
+  saveGlobalPrefs();
+  if (pages.length) await openSpread(spreadPages[0] ?? anchorIdx, true);
+}
+
+async function toggleCover() {
+  separateCover = !separateCover;
+  syncToolbarUI();
+  saveGlobalPrefs();
+  if (pages.length) await openSpread(spreadPages[0] ?? anchorIdx, true);
+}
+
+async function toggleManga() {
+  mangaRTL = !mangaRTL;
+  syncToolbarUI();
+  saveBookProgress();
+  if (pages.length) await openSpread(spreadPages[0] ?? anchorIdx, true);
+}
+
+zoomSlider.addEventListener("input", () => {
+  bubbleZoom = parseFloat(zoomSlider.value) || 1.8;
+  document.getElementById("zoomLabel").textContent = `Зум баблов: ${bubbleZoom.toFixed(1)}×`;
+  const step = viewSteps[stepCursor];
+  if (step && step.type === "bubble") showBubblePopup(step);
+  saveGlobalPrefs();
+});
+
+function toggleHud(force) {
+  hudVisible = typeof force === "boolean" ? force : !hudVisible;
+  hud.classList.toggle("visible", hudVisible);
+}
+
+function toggleFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+  else document.exitFullscreen?.();
 }
 
 function openToc() {
   if (!tocItems.length) return;
   const list = document.getElementById("tocList");
   list.innerHTML = "";
-  const activeChap = getCurrentChapter(pageIdx);
+  const activeChap = getCurrentChapter(spreadPages[spreadPages.length - 1] ?? anchorIdx);
   let activeEl = null;
 
   tocItems.forEach(item => {
@@ -453,7 +824,15 @@ function openToc() {
 
     const panelDiv = document.createElement("div");
     panelDiv.className = "toc-panel";
-    panelDiv.textContent = item.startPanel !== null ? `Панель #${item.startPanel}` : "—";
+    if (readMode === "bubbles" && item.startBubble !== null) {
+      panelDiv.textContent = `Бабл #${item.startBubble}`;
+    } else if (item.startPanel !== null) {
+      panelDiv.textContent = `Панель #${item.startPanel}`;
+    } else if (item.startBubble !== null) {
+      panelDiv.textContent = `Бабл #${item.startBubble}`;
+    } else {
+      panelDiv.textContent = "—";
+    }
 
     const pageDiv = document.createElement("div");
     pageDiv.className = "toc-page";
@@ -467,7 +846,7 @@ function openToc() {
     row.onclick = () => {
       closeToc();
       toggleHud(false);
-      goToPage(item.pageIdx, true);
+      openSpread(item.pageIdx, true);
     };
 
     list.appendChild(row);
@@ -478,43 +857,28 @@ function openToc() {
   if (activeEl) requestAnimationFrame(() => activeEl.scrollIntoView({ block: "center" }));
 }
 
-function closeToc() {
-  tocModal.classList.remove("open");
-}
-
-function toggleHud(force) {
-  hudVisible = typeof force === "boolean" ? force : !hudVisible;
-  hud.classList.toggle("visible", hudVisible);
-}
-
-function toggleMode() {
-  guidedMode = !guidedMode;
-  document.getElementById("btnMode").textContent = guidedMode ? "Guided" : "Страница";
-  stepIdx = guidedMode && pages[pageIdx]?.frames.length && !showOverview ? 0 : -1;
-  applyCamera(true);
-  updateHud();
-  saveProgress();
-}
-
-function toggleOverview() {
-  showOverview = !showOverview;
-  document.getElementById("btnOverview").textContent = "Обзор: " + (showOverview ? "ВКЛ" : "ВЫКЛ");
-  saveProgress();
-}
-
-function toggleFullscreen() {
-  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
-  else document.exitFullscreen?.();
-}
+function closeToc() { tocModal.classList.remove("open"); }
 
 slider.addEventListener("input", () => {
   const target = Number(slider.value);
   document.getElementById("infoText").textContent = `Стр. ${target + 1} / ${pages.length}`;
   clearTimeout(sliderTimer);
-  sliderTimer = setTimeout(() => goToPage(target, true), 90);
+  sliderTimer = setTimeout(() => openSpread(target, true), 90);
 });
 
-window.addEventListener("resize", () => applyCamera(false));
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(async () => {
+    if (!pages.length) return;
+    const expectedSpread = await computeSpreadAt(spreadPages[0] ?? anchorIdx);
+    if (expectedSpread.length !== spreadPages.length) {
+      await openSpread(spreadPages[0] ?? anchorIdx, true);
+    } else {
+      renderCurrentStep(false);
+    }
+  }, 80);
+});
 
 function handleTapAt(x) {
   if (!pages.length || tocModal.classList.contains("open")) return;
