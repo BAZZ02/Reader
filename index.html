@@ -25,20 +25,19 @@
     pointer-events: none;
   }
 
-  /* Оверлей всплывающего бабла */
+  /* Всплывающий бабл на своём месте */
   #bubbleOverlay {
     position: fixed; inset: 0; z-index: 5; pointer-events: none;
-    display: flex; align-items: center; justify-content: center;
-    background: rgba(0, 0, 0, 0.58);
-    opacity: 0; transition: opacity 160ms ease;
+    background: rgba(0, 0, 0, 0.28);
+    opacity: 0; transition: opacity 150ms ease;
   }
   #bubbleOverlay.visible { opacity: 1; }
   #bubbleShadow {
-    filter: drop-shadow(0 14px 32px rgba(0, 0, 0, 0.92));
-    transform: scale(0.92);
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    position: fixed; left: 0; top: 0;
+    transform-origin: center center;
+    filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.85));
+    will-change: transform;
   }
-  #bubbleOverlay.visible #bubbleShadow { transform: scale(1); }
   #bubbleClip { position: relative; overflow: hidden; background: transparent; }
   #bubbleImg { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: block; }
 
@@ -138,8 +137,8 @@
   <div class="hud-bar hud-bottom" onclick="event.stopPropagation()">
     <div class="chapter-sub" id="chapterText" style="display:none;"></div>
     <div class="zoom-row">
-      <span id="zoomLabel" style="min-width:112px;">Зум баблов: 1.8×</span>
-      <input type="range" id="zoomSlider" min="1.0" max="4.0" step="0.1" value="1.8">
+      <span id="zoomLabel" style="min-width:112px;">Зум баблов: 1.6×</span>
+      <input type="range" id="zoomSlider" min="1.0" max="3.5" step="0.1" value="1.6">
     </div>
     <div class="hud-row">
       <span id="infoText">Стр. 0 / 0</span>
@@ -166,29 +165,28 @@ const MODES = ["frames", "bubbles", "hybrid", "page"];
 const MODE_LABELS = { frames: "Кадры", bubbles: "Баблы", hybrid: "Кадры+Баблы", page: "Страница" };
 
 let zip = null;
-let pages = []; // [{ path, title, frames, bubbles, startPanel, startBubble }]
+let pages = [];
 let tocItems = [];
 let totalPanels = 0;
 let totalBubbles = 0;
 let currentBookKey = "";
 
-// Настройки чтения
 let readMode = "frames";
 let showOverview = true;
 let twoPageMode = false;
 let separateCover = true;
 let mangaRTL = false;
-let bubbleZoom = 1.8;
+let bubbleZoom = 1.6;
 
-// Текущее состояние разворота
 let anchorIdx = 0;
-let spreadPages = []; // индексы страниц в логическом порядке чтения: [p0] или [p0, p1]
+let spreadPages = [];
 let spreadLayout = { totalW: 1, totalH: 1, slots: {} };
+let lastCam = { tx: 0, ty: 0, scale: 1 };
 let viewSteps = [];
 let stepCursor = 0;
 
 let hudVisible = false;
-let imgCache = new Map(); // idx -> { url, w, h }
+let imgCache = new Map();
 let lastTouchTime = 0;
 let touchStart = null;
 let sliderTimer = null;
@@ -198,6 +196,7 @@ const canvasBox = document.getElementById("canvasBox");
 const imgLeft = document.getElementById("imgLeft");
 const imgRight = document.getElementById("imgRight");
 const bubbleOverlay = document.getElementById("bubbleOverlay");
+const bubbleShadow = document.getElementById("bubbleShadow");
 const bubbleClip = document.getElementById("bubbleClip");
 const bubbleImg = document.getElementById("bubbleImg");
 const hud = document.getElementById("hud");
@@ -210,7 +209,6 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
-// Глобальные дефолтные настройки (зум, 2-стр. режим)
 try {
   const g = JSON.parse(localStorage.getItem("acbf_global_prefs") || "{}");
   if (typeof g.bubbleZoom === "number") bubbleZoom = g.bubbleZoom;
@@ -343,7 +341,6 @@ async function loadCBZ(file) {
     pages = imgNames.map(path => ({ path, title: "", frames: [], bubbles: [] }));
   }
 
-  // Предрасчёт глобальной нумерации панелей, баблов и ToC
   let pAcc = 0, bAcc = 0;
   tocItems = [];
   for (let i = 0; i < pages.length; i++) {
@@ -482,7 +479,7 @@ function buildViewSteps() {
     return;
   }
 
-  const orderedPages = spreadPages; // уже в порядке чтения: [p0] или [p0, p1]
+  const orderedPages = spreadPages;
   const contentSteps = [];
 
   for (const pIdx of orderedPages) {
@@ -517,7 +514,6 @@ function buildViewSteps() {
           contentSteps.push({ type: "bubble", pageIdx: pIdx, bIdx, poly, frameBox: null });
         });
       } else {
-        // Если панелей на странице нет — баблы всё равно работают на фоне целой страницы
         p.bubbles.forEach((poly, bIdx) => {
           contentSteps.push({ type: "bubble", pageIdx: pIdx, bIdx, poly, frameBox: null });
         });
@@ -538,7 +534,7 @@ async function openSpread(idx, fromStart = true, explicitCursor = null) {
 
   canvasBox.style.transition = "none";
   canvasBox.style.opacity = "0";
-  hideBubbleOverlay(false);
+  hideBubbleOverlay();
 
   const slots = {};
   if (spreadPages.length === 1) {
@@ -551,7 +547,6 @@ async function openSpread(idx, fromStart = true, explicitCursor = null) {
     spreadLayout = { totalW: d0.w, totalH: d0.h, slots };
   } else {
     const pFirst = spreadPages[0], pSecond = spreadPages[1];
-    // В обычном комиксе слева pFirst, справа pSecond. В манге (RTL) слева pSecond, справа pFirst!
     const pL = mangaRTL ? pSecond : pFirst;
     const pR = mangaRTL ? pFirst : pSecond;
     const dL = await getPageData(pL);
@@ -591,7 +586,6 @@ async function openSpread(idx, fromStart = true, explicitCursor = null) {
   updateHud();
   saveBookProgress();
 
-  // Тихая предзагрузка следующих страниц
   const nextStart = spreadPages[spreadPages.length - 1] + 1;
   if (nextStart < pages.length) getPageData(nextStart).catch(() => {});
   if (nextStart + 1 < pages.length) getPageData(nextStart + 1).catch(() => {});
@@ -608,6 +602,8 @@ function applyCameraBox(box, isOverview, animate) {
   const tx = vw / 2 - cx * scale;
   const ty = vh / 2 - cy * scale;
 
+  lastCam = { tx, ty, scale };
+
   if (!animate) canvasBox.style.transition = "opacity 160ms ease";
   else canvasBox.style.transition = "opacity 160ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1)";
   canvasBox.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale})`;
@@ -617,7 +613,7 @@ function hideBubbleOverlay() {
   bubbleOverlay.classList.remove("visible");
 }
 
-function showBubblePopup(step) {
+function showBubblePopup(step, animate = true) {
   const slot = spreadLayout.slots[step.pageIdx];
   if (!slot) return;
   const { w: W, h: H, url } = slot.data;
@@ -626,13 +622,28 @@ function showBubblePopup(step) {
   const bh = Math.max(1, by2 - by1);
 
   const vw = window.innerWidth, vh = window.innerHeight;
-  // Базовый масштаб, при котором страница сейчас вписана в экран
-  const fitScale = Math.min((vw * 0.99) / spreadLayout.totalW, (vh * 0.99) / spreadLayout.totalH) * slot.scale;
-  const maxScale = Math.min((vw * 0.90) / bw, (vh * 0.84) / bh);
-  const finalScale = Math.max(0.15, Math.min(fitScale * bubbleZoom, maxScale));
+  // Текущий масштаб бабла прямо на странице (с учётом зума камеры/разворота)
+  const curScreenScale = slot.scale * lastCam.scale;
+  const maxScale = Math.min((vw * 0.92) / bw, (vh * 0.88) / bh);
+  const finalScale = Math.max(0.1, Math.min(curScreenScale * bubbleZoom, maxScale));
 
   const clipW = bw * finalScale;
   const clipH = bh * finalScale;
+
+  // Координаты центра этого бабла прямо сейчас на экране
+  const bcx = (bx1 + bx2) / 2;
+  const bcy = (by1 + by2) / 2;
+  const screenX = lastCam.tx + (slot.x + bcx * slot.scale) * lastCam.scale;
+  const screenY = lastCam.ty + (bcy * slot.scale) * lastCam.scale;
+
+  // Остаёмся на своём месте, чуть подвигаясь внутрь только если вылезаем за края экрана
+  const margin = 10;
+  const minCx = clipW / 2 + margin;
+  const maxCx = vw - clipW / 2 - margin;
+  const minCy = clipH / 2 + margin;
+  const maxCy = vh - clipH / 2 - margin;
+  const targetX = minCx <= maxCx ? Math.max(minCx, Math.min(maxCx, screenX)) : vw / 2;
+  const targetY = minCy <= maxCy ? Math.max(minCy, Math.min(maxCy, screenY)) : vh / 2;
 
   const polyCss = step.poly.map(([px, py]) => {
     const xPct = (((px - bx1) / bw) * 100).toFixed(2) + "%";
@@ -650,7 +661,25 @@ function showBubblePopup(step) {
   bubbleImg.style.height = (H * finalScale) + "px";
   bubbleImg.style.transform = `translate3d(${-bx1 * finalScale}px, ${-by1 * finalScale}px, 0)`;
 
-  bubbleOverlay.classList.add("visible");
+  bubbleShadow.style.left = (targetX - clipW / 2) + "px";
+  bubbleShadow.style.top = (targetY - clipH / 2) + "px";
+
+  if (!animate) {
+    bubbleShadow.style.transition = "none";
+    bubbleShadow.style.transform = "scale(1)";
+    bubbleOverlay.classList.add("visible");
+  } else {
+    const startRatio = Math.min(1, curScreenScale / finalScale);
+    bubbleShadow.style.transition = "none";
+    bubbleShadow.style.transform = `scale(${startRatio})`;
+    bubbleOverlay.classList.add("visible");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        bubbleShadow.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+        bubbleShadow.style.transform = "scale(1)";
+      });
+    });
+  }
 }
 
 function renderCurrentStep(animate = true) {
@@ -664,7 +693,7 @@ function renderCurrentStep(animate = true) {
   } else if (step.type === "bubble") {
     if (step.frameBox) applyCameraBox(step.frameBox, false, animate);
     else applyCameraBox([0, 0, spreadLayout.totalW, spreadLayout.totalH], true, animate);
-    showBubblePopup(step);
+    showBubblePopup(step, animate);
   }
 }
 
@@ -786,10 +815,10 @@ async function toggleManga() {
 }
 
 zoomSlider.addEventListener("input", () => {
-  bubbleZoom = parseFloat(zoomSlider.value) || 1.8;
+  bubbleZoom = parseFloat(zoomSlider.value) || 1.6;
   document.getElementById("zoomLabel").textContent = `Зум баблов: ${bubbleZoom.toFixed(1)}×`;
   const step = viewSteps[stepCursor];
-  if (step && step.type === "bubble") showBubblePopup(step);
+  if (step && step.type === "bubble") showBubblePopup(step, false);
   saveGlobalPrefs();
 });
 
